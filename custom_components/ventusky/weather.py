@@ -16,6 +16,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_LOCATION_NAME, DOMAIN
 from .coordinator import VentuskyCoordinator
+from .weather_parser import parse_ventusky_date
 
 # Maps Ventusky description strings -> HA condition constants
 CONDITION_MAP: dict[str, str] = {
@@ -41,6 +42,9 @@ CONDITION_MAP: dict[str, str] = {
     "heavy snow": "snowy",
     "sleet": "snowy-rainy",
     "light sleet": "snowy-rainy",
+    "mixed with rain showers": "rainy",
+    "mixed with snow showers": "snowy",
+    "mixed with rain and snow": "snowy-rainy",
     "thunderstorm": "lightning",
     "thunderstorm with light rain": "lightning-rainy",
     "thunderstorm with rain": "lightning-rainy",
@@ -60,8 +64,8 @@ def _map_condition(description: str, is_night: bool, current_hour: int) -> str:
 
 
 def _parse_date(date_str: str) -> datetime:
-    """Parse 'YYYY/MM/DD' to UTC-aware datetime."""
-    return datetime.strptime(date_str, "%Y/%m/%d").replace(tzinfo=timezone.utc)
+    """Parse a Ventusky date (YYYY/MM/DD or DD/MM/YYYY) as UTC-aware."""
+    return parse_ventusky_date(date_str).replace(tzinfo=timezone.utc)
 
 
 async def async_setup_entry(
@@ -108,7 +112,7 @@ class VentuskyWeatherEntity(CoordinatorEntity[VentuskyCoordinator], WeatherEntit
         if not c:
             return None
         hour = datetime.now().hour
-        return _map_condition(c["weather_description"], False, hour)
+        return _map_condition(c["weather_description"], c.get("is_night", False), hour)
 
     @property
     def native_wind_speed(self) -> float | None:
@@ -143,7 +147,9 @@ class VentuskyWeatherEntity(CoordinatorEntity[VentuskyCoordinator], WeatherEntit
                 Forecast(
                     datetime=dt.isoformat(),
                     condition=_map_condition(
-                        slot.get("weather_description", ""), False, hour
+                        slot.get("weather_description", ""),
+                        slot.get("is_night", False),
+                        hour,
                     ),
                     native_temperature=slot.get("temperature_c"),
                     native_precipitation=slot.get("precipitation_mm"),
@@ -190,7 +196,9 @@ class VentuskyWeatherEntity(CoordinatorEntity[VentuskyCoordinator], WeatherEntit
                 (s for s in slots if s.get("time") == "13:00"), slots[0]
             )
             condition = _map_condition(
-                day_slot.get("weather_description", ""), False, 13
+                day_slot.get("weather_description", ""),
+                day_slot.get("is_night", False),
+                13,
             )
 
             forecasts.append(

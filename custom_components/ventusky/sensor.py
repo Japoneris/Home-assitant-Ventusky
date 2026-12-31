@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -113,7 +112,13 @@ class VentuskySensor(CoordinatorEntity[VentuskyCoordinator], SensorEntity):
             return current.get("wind_direction_deg")
 
         if self.entity_description.key == "rain_today":
-            today_str = datetime.now(tz=timezone.utc).strftime("%Y/%m/%d")
+            if not hourly:
+                return None
+            # The hourly table starts with the current hour, so its date is the
+            # local date the values belong to (avoids a UTC date mismatch).
+            today_str = hourly[0].get("date")
+            if not today_str or today_str == "unknown":
+                return None
             total = sum(
                 slot.get("precipitation_mm") or 0
                 for slot in hourly
